@@ -28,6 +28,10 @@ FT_BEGIN_HEADER
 
 #ifdef FT_CONFIG_OPTION_USE_PNG
 
+  /* Whether libpng is there: it is looked for once. */
+  FT_LOCAL( FT_Bool )
+  Has_Png( void );
+
   FT_LOCAL( FT_Error )
   Load_SBit_Png( FT_GlyphSlot     slot,
                  FT_Int           x_offset,

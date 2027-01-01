@@ -1040,9 +1040,7 @@ fi
 
 
 # entries in Requires.private are separated by commas
-PKGCONFIG_REQUIRES_PRIVATE="$zlib_reqpriv,     \
-                            $bzip2_reqpriv,    \
-                            $libpng_reqpriv,   \
+PKGCONFIG_REQUIRES_PRIVATE="$bzip2_reqpriv,    \
                             $harfbuzz_reqpriv, \
                             $brotli_reqpriv"
 # beautify
@@ -1055,9 +1053,7 @@ PKGCONFIG_REQUIRES_PRIVATE=`echo "$PKGCONFIG_REQUIRES_PRIVATE" \
                                   -e 's/,*$//'       \
                                   -e 's/,/, /g'`
 
-PKGCONFIG_LIBS_PRIVATE="$zlib_libspriv     \
-                        $bzip2_libspriv    \
-                        $libpng_libspriv   \
+PKGCONFIG_LIBS_PRIVATE="$bzip2_libspriv    \
                         $harfbuzz_libspriv \
                         $brotli_libspriv   \
                         $ft2_extra_libs"
@@ -1068,9 +1064,7 @@ PKGCONFIG_LIBS_PRIVATE=`echo "$PKGCONFIG_LIBS_PRIVATE"  \
                               -e 's/  */ /g'`
 
 LIBSSTATIC_CONFIG="-lfreetype               \
-                   $zlib_libsstaticconf     \
                    $bzip2_libsstaticconf    \
-                   $libpng_libsstaticconf   \
                    $harfbuzz_libsstaticconf \
                    $brotli_libsstaticconf   \
                    $ft2_extra_libs"
@@ -1130,11 +1124,11 @@ ftoption_unset()
 }
 
 # Changing the `LDFLAGS` value should only be done after the
-# `lt_cv_prog_compiler_static_works` test.
+# `lt_cv_prog_compiler_static_works` test.  zlib and libpng are not linked:
+# `ftgzip.c` and `pngshim.c` open them when a font needs them.
 
 if test "$have_zlib" != no; then
   CFLAGS="$CFLAGS $ZLIB_CFLAGS"
-  LDFLAGS="$LDFLAGS $ZLIB_LIBS"
   ftoption_set FT_CONFIG_OPTION_SYSTEM_ZLIB
 else
   ftoption_unset FT_CONFIG_OPTION_SYSTEM_ZLIB
@@ -1148,7 +1142,6 @@ else
 fi
 if test "$have_libpng" != no; then
   CFLAGS="$CFLAGS $LIBPNG_CFLAGS"
-  LDFLAGS="$LDFLAGS $LIBPNG_LIBS"
   ftoption_set FT_CONFIG_OPTION_USE_PNG
 else
   ftoption_unset FT_CONFIG_OPTION_USE_PNG

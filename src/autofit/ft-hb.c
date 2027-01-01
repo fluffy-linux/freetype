@@ -21,6 +21,7 @@
 #endif
 
 #include <freetype/freetype.h>
+#include <freetype/internal/ftdlnote.h>
 #include <freetype/internal/ftmemory.h>
 
 #include "afglobal.h"
@@ -63,6 +64,13 @@
 #  endif
 
 #endif /* !_WIN32 */
+
+
+#if !defined( _WIN32 ) && !defined( __APPLE__ )
+  FT_DLOPEN_NOTE( ft_hb_note,
+                  "harfbuzz", "Automatic hinting of OpenType features",
+                  FT_LIBHARFBUZZ );
+#endif
 
 
   FT_LOCAL_DEF( void )

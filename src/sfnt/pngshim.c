@@ -18,6 +18,7 @@
 
 
 #include <freetype/internal/ftdebug.h>
+#include <freetype/internal/ftdlnote.h>
 #include <freetype/internal/ftstream.h>
 #include <freetype/tttags.h>
 #include FT_CONFIG_STANDARD_LIBRARY_H
@@ -29,9 +30,113 @@
   /* We always include <setjmp.h>, so make libpng shut up! */
 #define PNG_SKIP_SETJMP_CHECK 1
 #include <png.h>
+#include <dlfcn.h>
+#include <pthread.h>
 #include "pngshim.h"
 
 #include "sferrors.h"
+
+
+  /*
+   * libpng, opened for the first glyph that is a PNG image: few fonts have
+   * them, and without it such a glyph is an unimplemented feature, as in a
+   * FreeType built without libpng.  It stays open.
+   */
+
+#define FT_PNG_STRING_( x )  #x
+#define FT_PNG_STRING( x )   FT_PNG_STRING_( x )
+#define FT_PNG_SONAME        "libpng" FT_PNG_STRING( PNG_LIBPNG_VER_SONUM ) \
+                             ".so." FT_PNG_STRING( PNG_LIBPNG_VER_SONUM )
+
+  FT_DLOPEN_NOTE( ft_png_note,
+                  "png", "PNG glyphs of bitmap fonts", FT_PNG_SONAME );
+
+#define FT_PNG_FUNCS( X )                     \
+          X( png_create_info_struct )         \
+          X( png_create_read_struct )         \
+          X( png_destroy_read_struct )        \
+          X( png_error )                      \
+          X( png_get_IHDR )                   \
+          X( png_get_error_ptr )              \
+          X( png_get_io_ptr )                 \
+          X( png_get_valid )                  \
+          X( png_read_end )                   \
+          X( png_read_image )                 \
+          X( png_read_info )                  \
+          X( png_read_update_info )           \
+          X( png_set_expand_gray_1_2_4_to_8 ) \
+          X( png_set_filler )                 \
+          X( png_set_gray_to_rgb )            \
+          X( png_set_interlace_handling )     \
+          X( png_set_longjmp_fn )             \
+          X( png_set_packing )                \
+          X( png_set_palette_to_rgb )         \
+          X( png_set_read_fn )                \
+          X( png_set_read_user_transform_fn ) \
+          X( png_set_strip_16 )               \
+          X( png_set_tRNS_to_alpha )
+
+#define FT_PNG_FUNC( name )  __typeof__( name )  *name;
+  static struct  { FT_PNG_FUNCS( FT_PNG_FUNC ) }  ft_png;
+#undef FT_PNG_FUNC
+
+  static pthread_once_t  ft_png_once = PTHREAD_ONCE_INIT;
+  static FT_Bool         ft_png_found;
+
+
+  static void
+  ft_png_open( void )
+  {
+    void*  lib = dlopen( FT_PNG_SONAME, RTLD_NOW | RTLD_LOCAL );
+
+
+    if ( !lib )
+      return;
+
+#define FT_PNG_FUNC( name )                                               \
+    ft_png.name = __extension__ (__typeof__( name )*)dlsym( lib, #name ); \
+    if ( !ft_png.name )                                                   \
+      return;
+    FT_PNG_FUNCS( FT_PNG_FUNC )
+#undef FT_PNG_FUNC
+
+    ft_png_found = TRUE;
+  }
+
+
+  FT_LOCAL_DEF( FT_Bool )
+  Has_Png( void )
+  {
+    pthread_once( &ft_png_once, ft_png_open );
+
+    return ft_png_found;
+  }
+
+
+  /* From here on, each of libpng's functions is the one that was found. */
+#define png_create_info_struct          ft_png.png_create_info_struct
+#define png_create_read_struct          ft_png.png_create_read_struct
+#define png_destroy_read_struct         ft_png.png_destroy_read_struct
+#define png_error                       ft_png.png_error
+#define png_get_IHDR                    ft_png.png_get_IHDR
+#define png_get_error_ptr               ft_png.png_get_error_ptr
+#define png_get_io_ptr                  ft_png.png_get_io_ptr
+#define png_get_valid                   ft_png.png_get_valid
+#define png_read_end                    ft_png.png_read_end
+#define png_read_image                  ft_png.png_read_image
+#define png_read_info                   ft_png.png_read_info
+#define png_read_update_info            ft_png.png_read_update_info
+#define png_set_expand_gray_1_2_4_to_8  ft_png.png_set_expand_gray_1_2_4_to_8
+#define png_set_filler                  ft_png.png_set_filler
+#define png_set_gray_to_rgb             ft_png.png_set_gray_to_rgb
+#define png_set_interlace_handling      ft_png.png_set_interlace_handling
+#define png_set_longjmp_fn              ft_png.png_set_longjmp_fn
+#define png_set_packing                 ft_png.png_set_packing
+#define png_set_palette_to_rgb          ft_png.png_set_palette_to_rgb
+#define png_set_read_fn                 ft_png.png_set_read_fn
+#define png_set_read_user_transform_fn  ft_png.png_set_read_user_transform_fn
+#define png_set_strip_16                ft_png.png_set_strip_16
+#define png_set_tRNS_to_alpha           ft_png.png_set_tRNS_to_alpha
 
 
   /* This code is freely based on cairo-png.c.  There's so many ways */
@@ -275,6 +380,12 @@
     /* we thus need the `volatile` keyword.          */
     png_byte* *volatile  rows = NULL;
 
+
+    if ( !Has_Png() )
+    {
+      error = FT_THROW( Unimplemented_Feature );
+      goto Exit;
+    }
 
     if ( x_offset < 0 ||
          y_offset < 0 )

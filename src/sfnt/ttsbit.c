@@ -1196,12 +1196,14 @@
       case 18: /* big metrics, PNG image data     */
       case 19: /* metrics in EBLC, PNG image data */
 #ifdef FT_CONFIG_OPTION_USE_PNG
-        loader = tt_sbit_decoder_load_png;
-        break;
-#else
+        if ( Has_Png() )
+        {
+          loader = tt_sbit_decoder_load_png;
+          break;
+        }
+#endif
         error = FT_THROW( Unimplemented_Feature );
         goto Fail;
-#endif /* FT_CONFIG_OPTION_USE_PNG */
 
       default:
         error = FT_THROW( Invalid_Table );

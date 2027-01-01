@@ -23,6 +23,7 @@
 #include <freetype/internal/ftmemory.h>
 #include <freetype/internal/ftstream.h>
 #include <freetype/internal/ftdebug.h>
+#include <freetype/internal/ftdlnote.h>
 #include <freetype/ftgzip.h>
 #include FT_CONFIG_STANDARD_LIBRARY_H
 
@@ -42,7 +43,70 @@
 
 #ifdef FT_CONFIG_OPTION_SYSTEM_ZLIB
 
+#include <dlfcn.h>
+#include <pthread.h>
 #include <zlib.h>
+
+  /*
+   * zlib, opened for the first compressed font: without it such a font is
+   * an unimplemented feature, as in a FreeType built without zlib.  It
+   * stays open.
+   */
+
+#define FT_ZLIB_SONAME  "libz.so.1"
+
+  FT_DLOPEN_NOTE( ft_zlib_note,
+                  "zlib", "Fonts compressed with gzip, and WOFF",
+                  FT_ZLIB_SONAME );
+
+#define FT_ZLIB_FUNCS( X )   \
+          X( inflate )       \
+          X( inflateEnd )    \
+          X( inflateInit2_ ) \
+          X( inflateReset )
+
+#define FT_ZLIB_FUNC( name )  __typeof__( name )  *name;
+  static struct  { FT_ZLIB_FUNCS( FT_ZLIB_FUNC ) }  ft_zlib;
+#undef FT_ZLIB_FUNC
+
+  static pthread_once_t  ft_zlib_once = PTHREAD_ONCE_INIT;
+  static FT_Bool         ft_zlib_found;
+
+
+  static void
+  ft_zlib_open( void )
+  {
+    void*  lib = dlopen( FT_ZLIB_SONAME, RTLD_NOW | RTLD_LOCAL );
+
+
+    if ( !lib )
+      return;
+
+#define FT_ZLIB_FUNC( name )                                               \
+    ft_zlib.name = __extension__ (__typeof__( name )*)dlsym( lib, #name ); \
+    if ( !ft_zlib.name )                                                   \
+      return;
+    FT_ZLIB_FUNCS( FT_ZLIB_FUNC )
+#undef FT_ZLIB_FUNC
+
+    ft_zlib_found = TRUE;
+  }
+
+
+  static FT_Bool
+  ft_has_zlib( void )
+  {
+    pthread_once( &ft_zlib_once, ft_zlib_open );
+
+    return ft_zlib_found;
+  }
+
+
+  /* From here on, each of zlib's functions is the one that was found. */
+#define inflate        ft_zlib.inflate
+#define inflateEnd     ft_zlib.inflateEnd
+#define inflateInit2_  ft_zlib.inflateInit2_
+#define inflateReset   ft_zlib.inflateReset
 
 #else /* !FT_CONFIG_OPTION_SYSTEM_ZLIB */
 
@@ -110,6 +174,9 @@
 #if defined( _MSC_VER )
 #pragma warning( pop )
 #endif
+
+  /* The copy above is always there. */
+#define ft_has_zlib()  TRUE
 
 #endif /* !FT_CONFIG_OPTION_SYSTEM_ZLIB */
 
@@ -629,6 +696,12 @@
     if ( error )
       goto Exit;
 
+    if ( !ft_has_zlib() )
+    {
+      error = FT_THROW( Unimplemented_Feature );
+      goto Exit;
+    }
+
     FT_ZERO( stream );
     stream->memory = memory;
 
@@ -722,6 +795,9 @@
 
     if ( !memory || !output_len || !output )
       return FT_THROW( Invalid_Argument );
+
+    if ( !ft_has_zlib() )
+      return FT_THROW( Unimplemented_Feature );
 
     /* this function is modeled after zlib's `uncompress' function */
 
